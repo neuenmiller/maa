@@ -5,7 +5,7 @@ data/*
 # Python
 __pycache__/
 *.pyc
-.venv/
+.venv*/
 *.egg-info/
 .pytest_cache/
 
@@ -13,6 +13,10 @@ __pycache__/
 results/*
 !results/.gitkeep
 !results/demo.gif
+!results/alpha_sweep.png
 
 # OS
 .DS_Store
+
+# Experiment scratch: frame dumps, event files, per-run figures.
+experiments/*/out/

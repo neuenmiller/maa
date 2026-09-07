@@ -80,6 +80,10 @@ alone drifts; `--alpha 6.283` adds the leak that stops it.
 - [ ] `experiments/sim2real` *(v2 stretch)* — does sim-trained transfer to real events?
 - [ ] **v2+ — generalize past events** *(more of a direction, not a milestone)* — the pipeline is already sensor-shaped: scene → transduction → noise → reconstruction → evaluation. Pull that into a modality-agnostic core and the event camera becomes sensor #1, not the product.
 
+## Experiments
+
+- [`experiments/alpha_sweep`](experiments/alpha_sweep) — how much leak `reconstruct` should carry, against noise level. The best alpha climbs with the noise; past about 1 background event/px/s nothing beats outputting zeros. Figure in `results/alpha_sweep.png`.
+
 ## Sophistication candidates
 
 Status: proposed → confirmed (the v2e diff says it matters) → landed (in
