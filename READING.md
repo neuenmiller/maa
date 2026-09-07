@@ -41,6 +41,13 @@ The thing being diffed against, so the requirements list comes out of here.
 Code at github.com/SensorsINI/v2e. §III is the noise model — leak versus shot,
 and why shot noise climbs in the dark.
 
+**Rebecq, Gehrig, Scaramuzza — *ESIM: an Open Event Camera Simulator*, CoRL
+2018.** <https://rpg.ifi.uzh.ch/docs/CORL18_Rebecq.pdf>
+The other reference simulator. Renders its own frames and samples them
+adaptively where the image changes fast, which is the answer to the
+sub-frame-timestamps row; v2e interpolates video instead. Code at
+github.com/uzh-rpg/rpg_esim.
+
 ## sophistication
 
 **Lichtsteiner, Posch, Delbrück — *A 128×128 120 dB 15 µs Latency Asynchronous
@@ -50,6 +57,22 @@ intensity-dependent latency come from in silicon, rather than as knobs. Two
 parts matter: the pixel circuit, and the measured characteristics — the
 mismatch numbers set the spread in `make_threshold_map`, latency against
 illumination sets the bandwidth row. Skip fabrication and layout.
+
+**Joubert, Marcireau, Ralph, Jolley, van Schaik, Cohen — *Event Camera
+Simulator Improvements via Characterized Parameters*, Front. Neurosci. 2021.**
+<https://doi.org/10.3389/fnins.2021.702765>
+Measure a real DVS, feed the numbers into a simulator, check the output
+against the camera. The shape of the validation-against-silicon item, and
+what a characterised threshold and noise floor look like in practice.
+
+**Graça, Delbrück — *Unraveling the paradox of intensity-dependent DVS pixel
+noise*, 2021.** <https://arxiv.org/abs/2109.08640>
+Why the shot-noise row says "rate rises in the dark". Short.
+
+**Nozaki, Delbrück — *Temperature and Parasitic Photocurrent Effects in
+Dynamic Vision Sensors*, IEEE Trans. Electron Devices 64(8), 2017.**
+Where leak events and hot pixels come from in silicon: photodiode dark
+current and its spread across the array. The physics under `make_hot_p`.
 
 **NumPy — broadcasting rules.**
 <https://numpy.org/doc/stable/user/basics.broadcasting.html>
@@ -88,6 +111,10 @@ github.com/uzh-rpg/rpg_e2vid. Skim the intro now, read it properly then.
 ## more
 
 github.com/uzh-rpg/event-based_vision_resources — the curated everything-list.
+
+Plesser — *Reproducibility vs. Replicability: A Brief History of a Confused
+Terminology*, Front. Neuroinform. 2018. Four pages on why the two words
+swapped meanings between fields, and why `reproduce_v2e` is neither.
 
 Skipped on purpose for v0: Munda, Reinbacher, Pock (variational, manifold
 regularisation). Good work, wrong altitude until the naive integrator exists.
