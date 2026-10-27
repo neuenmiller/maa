@@ -20,3 +20,6 @@ results/*
 
 # Experiment scratch: frame dumps, event files, per-run figures.
 experiments/*/out/
+
+# Playground: your own scripts and runs, invisible to git. demo.py writes here by default.
+scratch/
