@@ -73,6 +73,31 @@ python experiments/reproduce_v2e/diff.py
 Everything lands in `out/`, which is gitignored. Findings worth keeping go
 in this file.
 
+## Watch it
+
+`render.py` rebuilds the scene from both event streams with `reconstruct`
+and writes a two-row video, maa over v2e, each row source | events |
+reconstruction, with the clip's audio. Give each clip its own `--out` so
+the headline run in `out/` stays put. On ten seconds of *Bad Apple!!*:
+
+```bash
+python experiments/reproduce_v2e/run_maa.py --input data/Bad_apple.mp4 --start-frame 1650 --max-frames 301 --scale 2 --threshold 0.2 --out experiments/reproduce_v2e/out/bad_apple
+```
+
+```bash
+python experiments/reproduce_v2e/run_v2e.py --out experiments/reproduce_v2e/out/bad_apple --v2e .venv-v2e/bin/v2e
+```
+
+```bash
+python experiments/reproduce_v2e/render.py --out experiments/reproduce_v2e/out/bad_apple
+```
+
+Both reconstructions start from the first source frame and are converted
+back to plain intensity through their own simulator's brightness curve, so
+the rows differ only in the events. The docstring says why each choice is
+needed. It prints each row's mean error against the source next to a
+do-nothing baseline (hold the first frame).
+
 ## What is matched
 
 Both simulators see the same 8-bit PNG frames: `run_maa.py` quantises before
