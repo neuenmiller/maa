@@ -19,6 +19,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import OUT, load_events, load_meta, read_frames_png  # noqa: E402
+from tolerances import report  # noqa: E402
 
 SURFACE, INK, INK2, MUTED, GRID, AXIS = (
     "#fcfcfb", "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7")
@@ -76,6 +77,8 @@ def main() -> None:
     ap.add_argument("--label-b", default="v2e")
     ap.add_argument("--frames", type=Path, default=OUT / "frames")
     ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument("--pass", dest="pass_name", choices=["match", "noisy"], default="match",
+                    help="which comparison this is; picks which tolerances apply")
     args = ap.parse_args()
 
     meta = load_meta(args.a)
@@ -107,7 +110,15 @@ def main() -> None:
         lines.append(f"| {k} | " + " | ".join(cells) + " |")
     lines += ["", "| pair metric | value |", "|---|---|"]
     lines += [f"| {k} | {v:.4g} |" for k, v in pair.items()]
-    md = "\n".join(lines)
+    verdict = report(
+        measured={"count ratio": pair["count ratio B/A"],
+                  "ON share": rows[1]["ON share"],
+                  "per-pixel corr": pair["per-pixel count corr"],
+                  "on frame instants": rows[1]["on frame instants"]},
+        reference={"ON share": rows[0]["ON share"]},
+        pass_name=args.pass_name,
+    )
+    md = verdict + "\n\n" + "\n".join(lines)
     print(md)
     (args.out / "diff.md").write_text(md + "\n")
 

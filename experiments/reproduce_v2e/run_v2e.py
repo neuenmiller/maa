@@ -11,9 +11,19 @@ venv the script usually cannot import it, so:
     python experiments/reproduce_v2e/run_v2e.py --v2e ../v2e/.venv/bin/v2e
     python experiments/reproduce_v2e/run_v2e.py --convert-only   # events.txt already there
 
-Presets. `match` zeroes every v2e noise and bandwidth knob and sets both
-thresholds to maa's C, so what is left is pixel-model structure. `clean`
-and `noisy` are v2e's own presets, for a second and third diff later.
+Presets are a ladder: each one admits one more group of mechanisms, so the
+change between passes says which group caused it. See README.md.
+
+    match             everything equalised, SloMo off. Both thresholds set
+                      to maa's C, no threshold spread, no bandwidth limit,
+                      no noise, no refractory period.
+    clean  + --slomo  v2e's own thresholds and bandwidth, still no noise.
+    noisy  + --slomo  v2e's leak and shot noise on top.
+
+Two mechanisms cannot show up under `match`, because equalising the run is
+what removes them: asymmetric ON/OFF thresholds (both are forced to C) and
+sub-frame timestamps (SloMo off). They need a pass with `--slomo` and
+v2e's own thresholds.
 """
 from __future__ import annotations
 
@@ -27,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import OUT, load_meta, load_v2e_text, save_events  # noqa: E402
 
 
-def build_command(v2e: str, meta: dict, out: Path, preset: str) -> list[str]:
+def build_command(v2e: str, meta: dict, out: Path, preset: str, slomo: bool) -> list[str]:
     fps = float(meta["fps"])
     H, W = meta["shape"]
     cmd = [
@@ -36,12 +46,15 @@ def build_command(v2e: str, meta: dict, out: Path, preset: str) -> list[str]:
         "-o", str(out / "v2e"),
         "--overwrite",
         "--input_frame_rate", f"{fps:g}",
-        "--disable_slomo",                     # timestamps at source resolution, as maa
         "--output_width", str(W), "--output_height", str(H),
         "--dvs_text", "events.txt",
         "--skip_video_output", "--no_preview",
         "--dvs_exposure", "duration", f"{1 / fps:g}",
     ]
+    if not slomo:
+        # Timestamps at source resolution, same as maa. Turning SloMo on is
+        # the only way sub-frame timing can appear in the diff.
+        cmd += ["--disable_slomo"]
     if preset == "match":
         c = meta["threshold"]
         cmd += [
@@ -63,6 +76,9 @@ def main() -> None:
     ap.add_argument("--v2e", type=str, default=None,
                     help="v2e executable; default: whatever `v2e` is on PATH")
     ap.add_argument("--preset", choices=["match", "clean", "noisy"], default="match")
+    ap.add_argument("--slomo", action="store_true",
+                    help="let v2e interpolate; required for sub-frame timestamps "
+                         "to appear at all")
     ap.add_argument("--dry-run", action="store_true", help="print the command only")
     ap.add_argument("--convert-only", action="store_true",
                     help="skip running; convert out/v2e/events.txt")
@@ -73,7 +89,7 @@ def main() -> None:
 
     if not args.convert_only:
         v2e = args.v2e or shutil.which("v2e")
-        cmd = build_command(v2e or "v2e", meta, args.out, args.preset)
+        cmd = build_command(v2e or "v2e", meta, args.out, args.preset, args.slomo)
         print(" ".join(cmd))
         if args.dry_run:
             return
@@ -86,7 +102,7 @@ def main() -> None:
         raise SystemExit(f"{text} not found")
     xs, ys, ts, ps = load_v2e_text(text)
     save_events(args.out / "v2e_events.npz", xs, ys, ts, ps,
-                preset=args.preset, source=str(text), **{f"maa_{k}": v for k, v in meta.items()})
+                preset=args.preset, slomo=bool(args.slomo), source=str(text), **{f"maa_{k}": v for k, v in meta.items()})
     print(f"{len(xs)} v2e events ({(ps > 0).mean():.1%} ON), "
           f"t in [{ts.min():.3f}, {ts.max():.3f}] s -> {args.out / 'v2e_events.npz'}")
 

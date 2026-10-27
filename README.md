@@ -82,6 +82,7 @@ alone drifts; `--alpha 6.283` adds the leak that stops it.
 
 ## Experiments
 
+- [`experiments/reproduce_v2e`](experiments/reproduce_v2e) — maa against v2e on the same frames. They agree on which pixels fire and disagree on how many events each one emits; multi-event emission is worth 63% of maa's reconstruction error.
 - [`experiments/alpha_sweep`](experiments/alpha_sweep) — how much leak `reconstruct` should carry, against noise level. The best alpha climbs with the noise; past about 1 background event/px/s nothing beats outputting zeros. Figure in `results/alpha_sweep.png`.
 
 ## Sophistication candidates
@@ -94,9 +95,16 @@ description once, the caller hands it to whichever stage consumes it.
 | Candidate | Lives in | Status |
 |---|---|---|
 | per-pixel threshold variation (FPN) | factory in `noise`, map consumed by `simulate` | proposed |
-| multiple events per over-threshold jump | `simulate` | proposed |
+| multiple events per over-threshold jump | `simulate` | **confirmed** |
 | sub-frame timestamps | `simulate` | proposed |
 | shot noise (balanced ON/OFF, rate rises in the dark) | `noise` | proposed |
 | intensity-dependent latency / bandwidth | `simulate` | proposed |
 | asymmetric ON/OFF thresholds | `simulate` | proposed |
 | dead pixels | `noise` | proposed |
+
+Multi-event emission was confirmed by the v2e match pass on 2026-09-08: v2e
+emits 1.46x maa's events on the same frames, and reconstructing from them
+removes 63% of maa's error. Sub-frame timestamps were measured on the same
+pass and cost nothing at frame-rate reconstruction, so that row stays
+proposed with a number against it. The other five are still untested; see
+[`experiments/reproduce_v2e`](experiments/reproduce_v2e).
