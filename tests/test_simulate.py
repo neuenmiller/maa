@@ -99,3 +99,74 @@ def test_matches_hand_computed_events(events):
         assert (gx, gy, gp) == (ex, ey, ep) and np.isclose(gt, et), (
             f"event mismatch: got {(gx, gy, gt, gp)}, expected {(ex, ey, et, ep)}"
         )
+
+
+# --- multi-emission spec (owner's, 2026-10-27) ----------------------------
+# The rule being specified: one event per full C crossed, and the reference
+# steps by the C's that fired instead of snapping to the current brightness.
+# Each case is one pixel over three frames, brightness written as log
+# intensity in multiples of C, expected events as (ON, OFF) counts per
+# transition. "below threshold" is a guard: it passes on the snapping code
+# too. The rest describe the new rule and fail on the snapping code.
+MULTI_C = 0.5
+MULTI_CASES = {
+    # name               log brightness (x C)   (ON, OFF) per transition
+    "2.7C then steady": ([0, 2.7, 2.7],        [(2, 0), (0, 0)]),
+    "exactly 2C":       ([0, 2, 2],            [(2, 0), (0, 0)]),
+    "falls back to 0":  ([0, 2.7, 0],          [(2, 0), (0, 2)]),
+    "below threshold":  ([0, 0.9, 0.8],        [(0, 0), (0, 0)]),
+    "OFF mirror":       ([0, -2.7, -2.7],      [(0, 2), (0, 0)]),
+    "leftover carries": ([0, 2.7, 3.2],        [(2, 0), (1, 0)]),
+}
+# The A/B/C spec above holds unchanged under this rule (owner, 2026-10-27):
+# B's jump is log(2)/0.5 = 1.39 C, one full C, so one ON and no repeat.
+
+
+# --- plumbing (Claude-written) --------------------------------------------
+# simulate() logs its input as log(I + 1e-6), so a frame built as
+# exp(L) - 1e-6 comes back as exactly L. Without that, "exactly 2C" lands
+# about 1e-6 C short of the boundary and tests float noise instead of the
+# rule. The -2.0 offset keeps intensities inside [0, 1]; with C = 0.5 every
+# whole multiple of C used above survives the round trip exactly.
+SIM_EPS = 1e-6     # must match eps inside simulate()
+LOG_OFFSET = -2.0
+
+
+def frames_from_log(columns, c):
+    """(T, 1, N) intensity frames whose log is LOG_OFFSET + columns * c."""
+    L = LOG_OFFSET + np.asarray(columns, dtype=float).T * c
+    return (np.exp(L) - SIM_EPS)[:, None, :]
+
+
+def counts_per_transition(x, t, p, pixel, n_transitions):
+    """(ON, OFF) for one pixel, per transition. An event belongs to
+    transition k when k-1 < t*fps <= k: today's stamping at k/fps, and any
+    later spreading that stays inside the interval."""
+    k = np.ceil(t * FPS - 1e-9).astype(int)
+    mine = x == pixel
+    return [(int(np.sum(mine & (k == i) & (p == 1))),
+             int(np.sum(mine & (k == i) & (p == -1))))
+            for i in range(1, n_transitions + 1)]
+
+
+@pytest.mark.parametrize("levels, expected", list(MULTI_CASES.values()),
+                         ids=list(MULTI_CASES))
+def test_multi_emission(levels, expected):
+    x, _, t, p = (np.asarray(a) for a in
+                  simulate(frames_from_log([levels], MULTI_C), FPS, MULTI_C))
+    got = counts_per_transition(x, t, p, 0, len(expected))
+    assert got == expected, (
+        f"(ON, OFF) per transition: got {got}, expected {expected}"
+    )
+
+
+def test_multi_emission_pixels_are_independent():
+    """All cases side by side in one 1xN image give the same answers."""
+    levels = [lv for lv, _ in MULTI_CASES.values()]
+    x, _, t, p = (np.asarray(a) for a in
+                  simulate(frames_from_log(levels, MULTI_C), FPS, MULTI_C))
+    for pixel, (name, (_, expected)) in enumerate(MULTI_CASES.items()):
+        got = counts_per_transition(x, t, p, pixel, len(expected))
+        assert got == expected, (
+            f"{name} (pixel {pixel}): got {got}, expected {expected}"
+        )
