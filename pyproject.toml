@@ -14,6 +14,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
+plot = ["matplotlib"]          # experiments/ figures
 
 [tool.setuptools]
 packages = ["maa"]
