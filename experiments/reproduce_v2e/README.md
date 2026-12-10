@@ -113,9 +113,10 @@ running it:
   `log(I + 1e-6)` everywhere. The darkest decile will differ from that
   alone.
 - v2e emits several events when one frame's change spans several
-  thresholds, and spreads their timestamps across the frame interval. maa
-  emits one and snaps the reference. The count ratio and the
-  on-frame-instants row measure this.
+  thresholds, and spreads their timestamps across the frame interval. Until
+  2026-12-10 maa emitted one and snapped the reference. Since then it emits
+  one per full C crossed and spreads them too, though not the way v2e does.
+  The count ratio and the on-frame-instants row measure this.
 
 ## Reading a verdict
 
@@ -133,8 +134,9 @@ cases, and the case decides the action:
 
 1. **A mechanism that is physically real and independently documented.**
    Multi-event emission is the clear one: a pixel whose log intensity jumps
-   three thresholds fires three events, and maa fires one and snaps. Build
-   it. Physics is the reason, not v2e, and the diff only says what it costs.
+   three thresholds fires three events, and maa fired one and snapped. Built
+   2026-12-10. Physics is the reason, not v2e, and the diff only says what it
+   costs.
 2. **A parameter choice with no physical claim behind it.** v2e's default
    shot-noise rate and threshold sigma are in this class. Record the number
    and drop it; a knob setting is not a requirement.
@@ -161,10 +163,14 @@ one another:
 
 | metric | question | candidate it points at | tolerance |
 |---|---|---|---|
-| count ratio (v2e / maa) | how many | multiple events per jump | 1.0, within a factor of 1.05 |
-| ON share | which polarity | asymmetric thresholds, one-sided noise | maa's own share, plus or minus 0.023 |
-| per-pixel count correlation | where | threshold variation, dead pixels | at least 0.955 |
-| on-frame-instants share | when | sub-frame timestamps | exactly 1.0; match pass only |
+| count ratio (v2e / maa) | how many | multiple events per jump | 1.0, within a factor of 1.03 |
+| ON share | which polarity | asymmetric thresholds, one-sided noise | maa's own share, plus or minus 0.017 |
+| per-pixel count correlation | where | threshold variation, dead pixels | at least 0.980 |
+| on-frame-instants share | when | sub-frame timestamps | exactly maa's own share; match pass only |
+
+Bounds re-derived 2026-12-10, same method, because multi-event emission
+changed the clean stream the floors are measured on. September's were 1.05,
+0.023, 0.955 and exactly 1.0; `tolerances.py` keeps both.
 
 The on-frame-instants row turned out to be the useful surprise. I expected
 it to read 1.0 on the match pass, on the reasoning that `--disable_slomo`
@@ -246,17 +252,108 @@ crosses between frames at 25 fps with C = 0.3.
 
 ## Status
 
-Smoke-tested with a fake v2e file (maa's own noisy stream written in v2e's
-text format): loader, conversion, diff and verdict run end to end, and the
-on-frame-instants share falls from 1.0 to 0.0004 under 2 ms jitter, as it
-should. On that stream the count ratio reads 1.048 against a 1.05 bound and
-the ON share reads 0.5151 against a 0.5148 upper bound, both landing on the
-line by construction: the fake v2e IS the noise model the tolerances were
-derived from, so it is the one input guaranteed to sit exactly at the floor.
+The match pass has run twice against v2e 1.5.1: on 2026-09-08 with the old
+single-event `simulate`, and on 2026-12-10 after multi-event emission and
+spread timestamps landed. The clean and noisy passes have not run. Both
+need `--slomo`, which is SuperSloMo frame interpolation on the CPU here.
 
-Real v2e has not been run yet.
+Before v2e was installed the harness was smoke-tested with a fake v2e file,
+maa's own noisy stream in v2e's text format. Loader, conversion, diff and
+verdict ran end to end, and the count ratio and ON share landed exactly on
+their bounds, as they must: the fake v2e was the noise model the
+tolerances came from.
 
-## Findings, match pass, 2026-09-08
+## Findings, match pass rerun, 2026-12-10
+
+`simulate` now fires one event per full C crossed and steps its reference by
+the C's that fired, and spreads a pixel's events evenly across the frame
+interval with the last one on the frame. Same window, flags and v2e run as
+September; September's outputs are in `out/before_multiemission/`.
+
+| | maa, 2026-09-08 | maa, 2026-12-10 | v2e |
+|---|---|---|---|
+| events | 759,219 | 1,099,378 | 1,110,551 |
+| count ratio, v2e / maa | 1.463 | 1.010 | |
+| per-pixel count correlation | 0.9784 | 0.9992 | |
+| gain (magnitude carried) | 0.4525 | 0.8942 | 0.8959 |
+| best RMSE | 0.3302 at alpha 1 | 0.1212 at alpha 0 | 0.1215 at alpha 0 |
+
+Predicted before the rerun: count ratio 1.0 plus or minus 0.1, gain 0.8 to
+0.9. Both landed.
+
+- The count gap is closed. 1.010 sits inside the 1.03 band, and the two
+  streams now agree per pixel at 0.999.
+- maa's error fell 63%, the figure September's attribution predicted, and
+  now matches v2e's to 0.0003. The leak stopped paying: at alpha 1 maa scores
+  0.2633, twice its alpha-0 error. In September the leak was suppressing
+  maa's own defect.
+- Gain is 0.89 for both, not 1.0. A stepped reference keeps whatever is
+  under C when the clip ends, and it trails the brightness, so 79.7% of the
+  pixels that moved at least C finish with their events short of the truth.
+  Pixels that moved at least 3C reach 0.927. That is the resolution of a
+  sensor that reports in steps of C, not a defect.
+- What still separates the emitters (maa against v2e snapped) is worth
+  -0.0003 RMSE here. v2e's linear darks are the remaining model difference,
+  and this window is mostly bright turf.
+
+**Same-instant bursts.** The first rerun stamped a pixel's whole burst at
+k/fps, and maa's own noise model then threw away 28.5% of the stream.
+Refractory (5 ms) keeps one event of a burst that shares a time, and jitter
+spreads it by only about 2 ms. Noisy against clean went from 1.047 to 0.740;
+32.1% of clean events are the second or later in their pixel's frame.
+Spreading the burst fixes it. Through the noise model, against 1.0346 with
+refractory off:
+
+| where a pixel's n events go | lost to refractory |
+|---|---|
+| all on k/fps | 28.5% |
+| evenly across the interval, last on k/fps (what `simulate` does) | 0.8% |
+| v2e's: one step per frame, the interval over the frame's largest burst | 10.7% |
+
+**Exact frame instants.** Written as `(k-1)/fps + (1/fps)*(slice/n)`, the
+last event of a burst lands one rounding step after k/fps for 8.7% of
+bursts, and `reconstruct`'s `<=` then counts it a frame late: RMSE 0.1279
+instead of 0.1212. `simulate` computes `((k-1) + slice/n)/fps`, which for
+the last event is the same single division as `k/fps`, so it lands exactly.
+The spec runs at 2 fps, where 1/fps is exact, so the tests could not see it.
+
+**On-frame-instants.** The reference is now maa's own share, 0.6792: one
+event per pixel-frame that fired. v2e reads 0.0004, because its step is set
+by the frame's largest burst, so even a lone event fires one step into the
+interval. At frame-rate reconstruction the difference is worth nothing
+(v2e snapped against as emitted: +0.0000).
+
+**Bad Apple.** Ten seconds (frames 1650 to 1950, 240x180, C = 0.2), mean
+error against the source in 0-1 intensity:
+
+| stream | events | error |
+|---|---|---|
+| hold frame 0 | | 0.367 |
+| maa, 2026-09-23 | 1,553,026 | 0.316 |
+| maa, 2026-12-10 | 47,301,685 | 0.014 |
+| v2e | 16,341,658 | 0.031 |
+
+maa now fires 2.9x v2e's events, and the whole surplus sits where a
+transition touches the dark range, where the two brightness curves differ:
+
+| transition | maa | v2e | ratio |
+|---|---|---|---|
+| both frames below 20/255 | 14,481,901 | 1,116,385 | 12.97 |
+| one below, one at or above | 31,047,323 | 13,497,914 | 2.30 |
+| both at or above 20/255 | 1,772,461 | 1,727,359 | 1.03 |
+
+Where both frames are in the range where both simulators take a log, the
+counts agree to 3%, as on the race clip. Black to white is 69 C under
+`log(I + 1e-6)` and 28 C under v2e's `lin_log`, and most of this clip is
+black-white edges. So the lower error is not evidence that maa is the
+better model here; it spends 2.9x the events on a dark response no real
+pixel has. The dark curve is listed under Limitations in the top-level
+README, documented rather than tuned.
+
+## Findings, match pass, 2026-09-08 (before multi-event emission)
+
+Superseded by the rerun above; kept because it is the measurement that
+justified the change.
 
 Headline window, 145 frames of 112x384 at 25 fps, C = 0.3. v2e 1.5.1 with
 every noise and bandwidth knob zeroed and both thresholds set to 0.3.

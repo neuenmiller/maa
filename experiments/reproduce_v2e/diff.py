@@ -115,7 +115,8 @@ def main() -> None:
                   "ON share": rows[1]["ON share"],
                   "per-pixel corr": pair["per-pixel count corr"],
                   "on frame instants": rows[1]["on frame instants"]},
-        reference={"ON share": rows[0]["ON share"]},
+        reference={"ON share": rows[0]["ON share"],
+                   "on frame instants": rows[0]["on frame instants"]},
         pass_name=args.pass_name,
     )
     md = verdict + "\n\n" + "\n".join(lines)

@@ -8,16 +8,22 @@ Ground truth is the change in log intensity since frame 0, taken from the
 same PNGs both simulators read, with simulate.py's eps. That is what the
 events encode, and it shares reconstruct()'s zero, so no offset is fitted.
 
-Three streams, which separate the two candidates the match pass left live:
+Three streams, which separate emission from timing:
 
-    maa            one event per crossing, stamped on the frame boundary
+    maa            as emitted: one event per full C crossed, spread evenly
+                   across the interval (one event per crossing, stamped on
+                   the frame boundary, before 2026-12-10)
     v2e snapped    v2e's events with timestamps snapped to the frame they
-                   fall in, so multi-event emission survives and sub-frame
+                   fall in, so its emission survives and its sub-frame
                    timing does not
     v2e            as emitted
 
-maa against v2e-snapped is the cost of multi-event emission alone.
-v2e-snapped against v2e is the cost of sub-frame timing alone.
+maa against v2e-snapped is what still separates the two emitters (on the
+September run, multi-event emission; since 2026-12-10, mainly v2e's
+lin_log curve in the darks). v2e-snapped against v2e is the cost of v2e's
+sub-frame timing alone. At frame-rate reconstruction every event inside an
+interval lands in the same output frame, so timing within an interval is
+nearly invisible here, for maa's spread as much as for v2e's.
 
     python experiments/reproduce_v2e/cost.py
     python experiments/reproduce_v2e/cost.py --alphas 0 1 2
@@ -56,9 +62,12 @@ def magnitude_slope(events, truth_end, sensor_shape, threshold_c):
     Sum every event's +-C per pixel over the whole clip and regress that on
     the true log change from the first frame to the last. 1.0 means the
     stream carries the full amplitude. Below 1.0 means it is systematically
-    shrunk toward zero, which is what one-event-per-crossing does: the part
-    of a jump beyond the first threshold is discarded and never recovered,
-    because the reference snaps to the current value.
+    shrunk toward zero. One event per crossing with the reference snapped to
+    the current value (maa before 2026-12-10) gave 0.45 on the headline
+    window, because the part of a jump beyond the first threshold was thrown
+    away. Stepping the reference keeps it, and what is left below 1.0 is the
+    leftover under C that each pixel still holds when the clip ends, which
+    mostly sits on the start side of the brightness.
     """
     net = np.zeros(sensor_shape)
     np.add.at(net, (events[1], events[0]), events[3] * threshold_c)
@@ -125,11 +134,11 @@ def main() -> None:
     multi = rows["maa"][best] - rows["v2e snapped"][best]
     sub = rows["v2e snapped"][best] - rows["v2e"][best]
     head += ["", f"At alpha {args.alphas[best]:g}, maa's best:", "",
-             f"- multiple events per jump is worth {multi:+.4f} RMSE "
+             f"- what still separates the emitters (maa vs v2e snapped) is worth {multi:+.4f} RMSE "
              f"({multi / max(rows['maa'][best], 1e-12):+.1%} of maa's error)",
-             f"- sub-frame timing is worth {sub:+.4f} RMSE on top of that "
+             f"- v2e's sub-frame timing is worth {sub:+.4f} RMSE on top of that "
              f"({sub / max(rows['maa'][best], 1e-12):+.1%})",
-             "", "Positive means adopting it would reduce the error."]
+             "", "Positive means moving maa toward v2e would reduce the error."]
     md = "\n".join(head)
     print(md)
     (args.out / "cost.md").write_text(md + "\n")
