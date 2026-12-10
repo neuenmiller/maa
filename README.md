@@ -75,14 +75,38 @@ the demo paints it blue (ON) / red (OFF). Full loop: video in →
 implemented.
 
 Add `--noise` for sensor noise, or `--reconstruct` for three panels side by
-side — source, events, and the scene rebuilt from those events alone. Integration
-alone drifts; `--alpha 6.283` adds the leak that stops it.
+side — source, events, and the scene rebuilt from those events alone. With
+`--noise`, integration alone drifts; `--alpha 6.283` adds the leak that stops
+it. On a clean stream leave alpha at 0.
 
 ## Limitations
 
-- frame-interpolated, not microsecond-accurate; see v2e for a serious simulator
-- timing resolution is bounded by input video fps (plus interpolation)
-- the noise model is a rough approximation of real sensor behavior
+What maa does not model. v2e covers more of it, and
+[`experiments/reproduce_v2e`](experiments/reproduce_v2e) measures the gap.
+
+- **Timing inside a frame interval.** maa only sees brightness at frame
+  instants. A pixel's events from one interval are spread evenly across it,
+  the last on the frame; where the crossings really happened is not modelled,
+  and timing resolution is the input fps. At frame-rate reconstruction this
+  is worth nothing measurable. Above the source rate it has not been measured.
+- **The dark end.** `simulate` takes `log(I + 1e-6)`, which has no floor, so
+  near black a single 8-bit step is about 8.3 log units, 41 C at C = 0.2.
+  Real pixels compress the darks, and v2e goes linear below 20/255. Codec
+  flicker between black and 1/255 therefore fires dozens of events per pixel
+  per frame, and black to white is 69 C against v2e's 28. On *Bad Apple!!*
+  maa fires 2.9x v2e's events, all of the surplus on transitions that touch
+  the dark range; above 20/255 the counts agree to 3%. The right curve is
+  sensor-specific, so it is documented here, not tuned.
+- **Pixel physics not in yet:** threshold variation across pixels, unequal
+  ON/OFF thresholds, photoreceptor bandwidth and intensity-dependent latency,
+  shot noise, dead pixels. See the board below. None has been tested against
+  v2e; that needs its clean and noisy passes.
+- **Noise is a rough model:** all-ON background activity, hot pixels,
+  timestamp jitter and a refractory period. Refractory lives in `noise`, so a
+  clean stream has no cap on how fast a pixel fires.
+- **Chunked runs.** `demo.py` restarts `simulate`'s reference every chunk, so
+  each pixel's sub-threshold remainder is lost at the boundary. `--chunk 0`
+  avoids it.
 
 ## Roadmap
 
@@ -100,7 +124,7 @@ alone drifts; `--alpha 6.283` adds the leak that stops it.
 
 ## Experiments
 
-- [`experiments/reproduce_v2e`](experiments/reproduce_v2e) — maa against v2e on the same frames. They agree on which pixels fire and disagree on how many events each one emits; multi-event emission is worth 63% of maa's reconstruction error.
+- [`experiments/reproduce_v2e`](experiments/reproduce_v2e) — maa against v2e on the same frames. In September they agreed on which pixels fire and disagreed on how many events each one emits, and multi-event emission was worth 63% of maa's reconstruction error. With it built, the counts agree to 1% and maa's error matches v2e's (0.1212 against 0.1215).
 - [`experiments/alpha_sweep`](experiments/alpha_sweep) — how much leak `reconstruct` should carry, against noise level. The best alpha climbs with the noise; past about 1 background event/px/s nothing beats outputting zeros. Figure in `results/alpha_sweep.png`.
 
 ## Sophistication candidates
@@ -113,16 +137,23 @@ description once, the caller hands it to whichever stage consumes it.
 | Candidate | Lives in | Status |
 |---|---|---|
 | per-pixel threshold variation (FPN) | factory in `noise`, map consumed by `simulate` | proposed |
-| multiple events per over-threshold jump | `simulate` | **confirmed** |
-| sub-frame timestamps | `simulate` | proposed |
+| multiple events per over-threshold jump | `simulate` | **landed** |
+| sub-frame timestamps | `simulate` | **landed** (even spread) |
 | shot noise (balanced ON/OFF, rate rises in the dark) | `noise` | proposed |
 | intensity-dependent latency / bandwidth | `simulate` | proposed |
 | asymmetric ON/OFF thresholds | `simulate` | proposed |
 | dead pixels | `noise` | proposed |
 
-Multi-event emission was confirmed by the v2e match pass on 2026-09-08: v2e
-emits 1.46x maa's events on the same frames, and reconstructing from them
-removes 63% of maa's error. Sub-frame timestamps were measured on the same
-pass and cost nothing at frame-rate reconstruction, so that row stays
-proposed with a number against it. The other five are still untested; see
+Multi-event emission was confirmed by the v2e match pass on 2026-09-08 (v2e
+emitted 1.46x maa's events on the same frames, and reconstructing from them
+removed 63% of maa's error) and landed on 2026-12-10. Counts now agree to 1%
+and the error matches v2e's.
+
+Sub-frame timestamps landed the same day without being confirmed, for a
+different reason: maa's own refractory filter was eating bursts stamped on
+one instant, 28.5% of the race clip. A pixel's events are now spread evenly
+across the interval. v2e spreads them differently, and at frame-rate
+reconstruction neither spread is worth anything measurable.
+
+The other five are still untested; see
 [`experiments/reproduce_v2e`](experiments/reproduce_v2e).
