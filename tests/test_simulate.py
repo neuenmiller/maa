@@ -208,3 +208,34 @@ def test_burst_timing(levels, expected):
         assert (g[0], g[2]) == (w[0], w[2]) and g[1] == pytest.approx(w[1]), (
             f"(pixel, t, p): got {got}, expected {want}"
         )
+
+
+# --- exact frame instants (owner's rule, 2026-12-10) ----------------------
+# A pixel's last (or only) event of transition k lands on k/fps bit for bit,
+# not just close to it: reconstruct() bins with an exact `<=`, so an event one
+# rounding step late counts a frame late. The spec above runs at 2 fps, where
+# 1/fps is exact in binary and no formula can miss; 25 and 30 fps are not.
+# Three pixels swing up and back every frame, firing bursts of 1, 2 and 3 in
+# each of 60 transitions. No swing sits near a multiple of C, and the start
+# level survives the round trip exactly, so the counts cannot wobble and only
+# the timing is under test.
+EXACT_SWINGS = [1.2, 2.5, 3.5]     # x C above the start, on odd frames
+EXACT_FRAMES = 61
+
+
+@pytest.mark.parametrize("fps", [25.0, 30.0])
+def test_last_event_lands_exactly_on_the_frame(fps):
+    levels = [[s * (k % 2) for k in range(EXACT_FRAMES)] for s in EXACT_SWINGS]
+    x, _, t, _ = (np.asarray(a) for a in
+                  simulate(frames_from_log(levels, MULTI_C), fps, MULTI_C))
+    k = np.ceil(t * fps - 1e-9).astype(int)
+    misses = []
+    for pixel in range(len(EXACT_SWINGS)):
+        for i in range(1, EXACT_FRAMES):
+            mine = t[(x == pixel) & (k == i)]
+            assert len(mine) > 0, f"pixel {pixel} fired nothing in transition {i}"
+            if mine.max() != i / fps:
+                misses.append((pixel, i, float(mine.max())))
+    assert not misses, (
+        f"{len(misses)} bursts miss k/fps exactly, e.g. (pixel, k, t) {misses[:3]}"
+    )
