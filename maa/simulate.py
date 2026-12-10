@@ -45,7 +45,7 @@ def simulate(frames, fps, threshold_c):
         group_start = np.repeat(group_start, n)
         slice_number = count_along - group_start + 1
         n_repeat = np.repeat(n, n)
-        ts = ((i-1)/fps) + (1 / fps) * (slice_number / n_repeat)
+        ts = ((i - 1) + (slice_number / n_repeat))/fps
 
         order = np.argsort(ts, kind="stable")
         xs, ys, ts, ps = xs[order], ys[order], ts[order], ps[order]
