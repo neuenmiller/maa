@@ -10,8 +10,10 @@ localise and the suite runs under one `pytest` invocation.
 Contract simulate() must satisfy:
     simulate(frames, fps, threshold_c) -> (x, y, t, p)
     four equal-length 1-D arrays; x, y integer; t float (seconds); p signed
-    int (+1/-1); an event on the frame k -> k+1 transition is stamped
-    t = (k+1)/fps; output nondecreasing in t.
+    int (+1/-1); a pixel's n events on the frame k -> k+1 transition split
+    (k/fps, (k+1)/fps] into n equal slices, one event at the end of each,
+    so the last (or only) one is stamped t = (k+1)/fps; output
+    nondecreasing in t.
 """
 import numpy as np
 import pytest
@@ -169,4 +171,40 @@ def test_multi_emission_pixels_are_independent():
         got = counts_per_transition(x, t, p, pixel, len(expected))
         assert got == expected, (
             f"{name} (pixel {pixel}): got {got}, expected {expected}"
+        )
+
+
+# --- burst timing spec (owner's, 2026-12-10) ------------------------------
+# The rule being specified: a pixel's n events in transition k share the
+# interval ((k-1)/fps, k/fps] equally, each at the end of its 1/n slice, so
+# the last lands on the frame and a lone event stays at k/fps. A pixel's
+# times depend on its own n only. Brightness as in MULTI_CASES (multiples
+# of MULTI_C), expected events as (pixel, t, polarity). Both cases fail on
+# the same-stamp code, which puts a whole burst at k/fps.
+TIMING_CASES = {
+    # name                log brightness per pixel (x C)   (pixel, t, p)
+    "3 ON in frame 1->2": ([[0, 0, 3]],
+                           [(0, 2/3, +1), (0, 5/6, +1), (0, 1.0, +1)]),
+    "Q left of P":        ([[0, 0, -1], [0, 0, 3]],
+                           [(0, 1.0, -1),
+                            (1, 2/3, +1), (1, 5/6, +1), (1, 1.0, +1)]),
+}
+# "Q left of P" also checks order. The arrays come out of simulate pixel by
+# pixel, so with Q first, spreading without reordering puts Q's event at 1.0
+# ahead of P's at 2/3 and t runs backwards.
+
+
+@pytest.mark.parametrize("levels, expected", list(TIMING_CASES.values()),
+                         ids=list(TIMING_CASES))
+def test_burst_timing(levels, expected):
+    x, _, t, p = (np.asarray(a) for a in
+                  simulate(frames_from_log(levels, MULTI_C), FPS, MULTI_C))
+    # 1e-9 slack: two events tied at k/fps may differ by a rounding error.
+    assert np.all(np.diff(t) >= -1e-9), f"t runs backwards: {t.tolist()}"
+    got = sorted(zip(x.tolist(), t.tolist(), p.tolist()))
+    want = sorted(expected)
+    assert len(got) == len(want), f"expected {len(want)} events, got {got}"
+    for g, w in zip(got, want):
+        assert (g[0], g[2]) == (w[0], w[2]) and g[1] == pytest.approx(w[1]), (
+            f"(pixel, t, p): got {got}, expected {want}"
         )
